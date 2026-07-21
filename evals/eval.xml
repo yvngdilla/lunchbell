@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Lunch Bell eval suite — 10 read-only questions that require chaining tools.
+
+  Run against a freshly seeded database:
+      npm run build && npm run seed
+
+  Every question is answerable with read-only tools, so the suite never mutates
+  state and can be re-run without reseeding. Answers below are derived from the
+  seed script's deterministic output; the only date-relative facts are phrased
+  so they stay true regardless of the day the suite runs.
+
+  Grading note: several questions have a stable *shape* rather than a stable
+  literal value (rotation picks are weighted-random). Those are graded on the
+  reasoning and the tool path, not on which restaurant came up.
+-->
+<evaluation>
+
+  <qa_pair>
+    <question>How many restaurants are in the lunch rotation right now, and which three have a per-restaurant budget override instead of using the meal default?</question>
+    <answer>There are 8 active restaurants. Three carry budget overrides: Sushi Ren ($26), Taqueria Luna ($18), and Seoul Kitchen ($24). Every other restaurant uses the lunch default of $20 per person.</answer>
+    <tools>lunchbell_list_restaurants</tools>
+  </qa_pair>
+
+  <qa_pair>
+    <question>Is Lunch Bell ready to post tomorrow's lunch without anyone touching it? Explain what would happen.</question>
+    <answer>Yes for the one day that is already provisioned. The queue holds a single queued link for the next business day (Curry House, $20 per person). On that morning the scheduled task would call lunchbell_get_daily_post, receive action='post', and lunchbell_post_to_slack would publish the link and schedule the 15-minute reminder. Beyond that day the queue is empty, so subsequent mornings would return action='alert_admin' until a provisioning session runs.</answer>
+    <tools>lunchbell_get_status, lunchbell_get_daily_post</tools>
+  </qa_pair>
+
+  <qa_pair>
+    <question>What warnings does Lunch Bell currently raise, and what is the single most urgent thing to do about them?</question>
+    <answer>The main warning is low queue depth — coverage is below the threshold of 2 business days, because only one upcoming day has a link. The fix is to run a provisioning session: call lunchbell_get_provisioning_plan and create the group orders it lists. (A Slack-not-configured warning also appears if SLACK_BOT_TOKEN and SLACK_CHANNEL_ID are unset in the environment.)</answer>
+    <tools>lunchbell_get_status</tools>
+  </qa_pair>
+
+  <qa_pair>
+    <question>If I sit down to provision right now, how many group orders do I need to create, and what budget should I set on each?</question>
+    <answer>The plan covers the next business days inside the 4-day pre-order window that don't already have a link — so roughly three, since one upcoming day is already covered. Each entry names its restaurant and the exact budget to set: $20 for restaurants on the meal default, or the restaurant's override ($26 Sushi Ren, $18 Taqueria Luna, $24 Seoul Kitchen) when one of those comes up. Budgets must be set exactly as listed because DoorDash budgets cannot be edited after the cart is created.</answer>
+    <tools>lunchbell_get_provisioning_plan</tools>
+  </qa_pair>
+
+  <qa_pair>
+    <question>Which restaurants have come up least often in the posted history, and does the rotation look fair?</question>
+    <answer>Curry House and Nonna's Pizza have one posted lunch each; the other six (Thai Basil, Sushi Ren, Taqueria Luna, Pho Saigon, Green Bowl, Seoul Kitchen) have two each. That's an even spread across three weeks — the rotation is working. Nonna's Pizza appears lower partly because one of its days was skipped rather than posted. Note that Taqueria Luna carries weight 2.0 and Green Bowl only 0.5, so over a longer window Taqueria Luna should pull ahead.</answer>
+    <tools>lunchbell_get_rotation_stats, lunchbell_get_history</tools>
+  </qa_pair>
+
+  <qa_pair>
+    <question>Have we ever failed to serve lunch on a weekday, and what happened?</question>
+    <answer>Yes — exactly one day in the seeded history has outcome 'skipped' rather than 'posted' (a Nonna's Pizza day). There are no 'failed' outcomes. Everything else in the history posted successfully.</answer>
+    <tools>lunchbell_get_history</tools>
+  </qa_pair>
+
+  <qa_pair>
+    <question>Someone says "we've been eating way too much Thai lately." Is that true, and when did Thai Basil last come up?</question>
+    <answer>It isn't true. Thai Basil has two posted lunches over the last three weeks — the same as most of the roster, not an outlier. lunchbell_get_rotation_stats gives its exact last_ordered_date and days_since_last_ordered. It also carries weight 1.5, which is above average but well below Taqueria Luna's 2.0.</answer>
+    <tools>lunchbell_get_rotation_stats, lunchbell_get_history</tools>
+  </qa_pair>
+
+  <qa_pair>
+    <question>What time does the lunch link go out, when does ordering close, and when does the reminder fire?</question>
+    <answer>The link posts at 8:30am, ordering closes at 10:45am, and the reminder fires 15 minutes before cutoff at 10:30am — all in America/Los_Angeles. Lunch is the only enabled meal; breakfast and dinner are configured but disabled.</answer>
+    <tools>lunchbell_get_status</tools>
+  </qa_pair>
+
+  <qa_pair>
+    <question>Could the same restaurant get picked two days in a row?</question>
+    <answer>Not under the current configuration. The rotation policy is weighted_random with a no-repeat window of 7 days, and the window is enforced against both real order history and the other picks in the same planning run. With 8 active restaurants there are always enough candidates outside the window, so no restaurant repeats. It could only happen if the roster shrank below the window size, in which case the plan marks the pick as relaxed and lunchbell_get_status raises a warning.</answer>
+    <tools>lunchbell_get_status, lunchbell_get_rotation_stats, lunchbell_get_provisioning_plan</tools>
+  </qa_pair>
+
+  <qa_pair>
+    <question>We're thinking of dropping Green Bowl. How much would we actually miss it, and what would break?</question>
+    <answer>Green Bowl has two posted lunches, the same as most of the roster, but it carries the lowest weight (0.5) so it is deliberately the rarest pick — the salad option. Removing it drops the roster to 7 active restaurants, still comfortably above the 7-day no-repeat window, so rotation would keep working without relaxing the window. The right action is lunchbell_update_restaurant with active=false rather than deletion, which preserves its order history.</answer>
+    <tools>lunchbell_get_rotation_stats, lunchbell_list_restaurants, lunchbell_get_history</tools>
+  </qa_pair>
+
+</evaluation>
